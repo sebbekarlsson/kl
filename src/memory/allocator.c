@@ -200,6 +200,13 @@ int kl_allocator_init(KL_Allocator* allocator, KL_AllocatorConfig cfg) {
   return 1;
 }
 
+
+KL_Allocator kl_allocator_create(KL_AllocatorConfig cfg) {
+  KL_Allocator allocator = {0};
+  kl_allocator_init(&allocator, cfg);
+  return allocator;
+}
+
 void kl_allocator_destroy(KL_Allocator* allocator) {
   assert(allocator->initialized == true);
   if (allocator->pages.items != 0) {

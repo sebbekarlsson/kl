@@ -74,6 +74,8 @@ typedef struct {
 
 int kl_allocator_init(KL_Allocator* allocator, KL_AllocatorConfig cfg);
 
+KL_Allocator kl_allocator_create(KL_AllocatorConfig cfg);
+
 void kl_allocator_destroy(KL_Allocator* allocator);
 
 void kl_allocator_destroy_all_pages(KL_Allocator* allocator);
