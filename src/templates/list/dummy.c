@@ -227,7 +227,7 @@ void kl_NAME_list_splice(KL_NAME_List *list, int64_t index, int64_t to_remove, T
   list->length = new_length;
 }
 
-bool kl_NAME_list_includes(KL_NAME_List *list, T_X item) {
+bool kl_NAME_list_includes(const KL_NAME_List *list, T_X item) {
   if (list == 0 || list->items == 0 || list->length <= 0)
     return false;
 
@@ -239,7 +239,7 @@ bool kl_NAME_list_includes(KL_NAME_List *list, T_X item) {
   return false;
 }
 
-int64_t kl_NAME_list_index_of(KL_NAME_List* list, T_X item) {
+int64_t kl_NAME_list_index_of(const KL_NAME_List* list, T_X item) {
   if (list == 0) return -1;
   
   assert(list->initialized);

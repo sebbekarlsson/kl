@@ -42,8 +42,8 @@ This file was automatically generated and must not be modified directly.
   void kl_##NAME##_list_grow(KL_##NAME##_List *list, int64_t n_slots);                             \
   void kl_##NAME##_list_concat(KL_##NAME##_List *list, const KL_##NAME##_List *other);             \
   void kl_##NAME##_list_splice(KL_##NAME##_List* list, int64_t index, int64_t to_remove, T item);  \
-  bool kl_##NAME##_list_includes(KL_##NAME##_List* list, T item);                                  \
-  int64_t kl_##NAME##_list_index_of(KL_##NAME##_List* list, T item);
+  bool kl_##NAME##_list_includes(const KL_##NAME##_List* list, T item);                            \
+  int64_t kl_##NAME##_list_index_of(const KL_##NAME##_List* list, T item);
 
 
 
@@ -220,7 +220,7 @@ This file was automatically generated and must not be modified directly.
     list->items[index] = item;                                                                      \
     list->length = new_length;                                                                      \
   }                                                                                                 \
-  bool kl_##NAME##_list_includes(KL_##NAME##_List *list, T item) {                                  \
+  bool kl_##NAME##_list_includes(const KL_##NAME##_List *list, T item) {                            \
     if (list == 0 || list->items == 0 || list->length <= 0)                                         \
       return false;                                                                                 \
     for (int64_t i = 0; i < list->length; i++) {                                                    \
@@ -229,7 +229,7 @@ This file was automatically generated and must not be modified directly.
     }                                                                                               \
     return false;                                                                                   \
   }                                                                                                 \
-  int64_t kl_##NAME##_list_index_of(KL_##NAME##_List* list, T item) {                               \
+  int64_t kl_##NAME##_list_index_of(const KL_##NAME##_List* list, T item) {                         \
     if (list == 0) return -1;                                                                       \
                                                                                                     \
     assert(list->initialized);                                                                      \
