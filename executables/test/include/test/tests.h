@@ -29,6 +29,7 @@
 #include <kl/templates/sparse_set/dummy.h>
 #include <kl/templates/ringbuffer/f32_ringbuffer.h>
 #include <kl/templates/eventbus/eventbus.h>
+#include <kl/templates/graph/graph.h>
 #include <kl/io/stream.h>
 #include <kl/binary/blob.h>
 #include <kl/binary/serial.h>
@@ -370,6 +371,37 @@ void test_eventbus_unsub_deferred_inside_callback();
 void test_eventbus_unsub_deferred_outside_emit_is_immediate();
 void test_eventbus_unsub_deferred_double_queue_is_noop();
 void test_eventbus_unsub_then_resub_reuses_slot();
+
+/* ===================== graph (test_graph.c) ===================== */
+void test_graph_init_destroy();
+void test_graph_double_init_is_noop();
+void test_graph_create_and_get_node();
+void test_graph_create_node_rejects_duplicate_and_negative_id();
+void test_graph_get_missing_node_returns_null();
+void test_graph_node_ids_beyond_capacity_grow();
+void test_graph_delete_node();
+void test_graph_node_iteration_visits_each_once();
+void test_graph_create_and_get_edge();
+void test_graph_edge_requires_existing_endpoints();
+void test_graph_edge_identity_is_type_from_to(KL_TestFunctionContext* ctx);
+void test_graph_delete_edge();
+void test_graph_delete_node_removes_connected_edges();
+void test_graph_many_edges_survive_collisions();
+void test_graph_edge_iteration_visits_each_once();
+void test_graph_reset();
+void test_graph_churn_with_tracking_allocator();
+void test_graph_primitive_payloads();
+void test_graph_flow_scenario();
+void test_graph_get_incoming_edges();
+void test_graph_get_outgoing_edges();
+void test_graph_get_input_nodes();
+void test_graph_get_output_nodes();
+void test_graph_neighbourhood_empty_cases();
+void test_graph_neighbourhood_appends_to_output();
+void test_graph_neighbourhood_returns_copies();
+void test_graph_neighbourhood_after_delete_node();
+void test_graph_indexes_match_model_under_random_ops();
+void test_graph_hub_node_queries_and_delete();
 
 /* ===================== vec2 (test_vec.c) ===================== */
 void test_vec2_constructors();

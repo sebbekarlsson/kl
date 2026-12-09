@@ -317,3 +317,13 @@ if __name__ == '__main__':
         typename='double',
         name='f64'
     )
+
+
+    # graph (two type params: T = node data, U = edge data)
+    generate(
+        before_head=f'#define {PREFIX}DEFINE_GRAPH(NAME, T, U)\n',
+        header_path=f'./include/{NAME}/templates/graph/dummy.h',
+        before_impl=f'#define {PREFIX}IMPL_GRAPH(NAME, T, U)\n',
+        impl_path='./src/templates/graph/dummy.c',
+        outpath=f'./include/{NAME}/templates/graph/graph.h'
+    )
