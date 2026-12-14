@@ -441,3 +441,25 @@ void test_json_string_escapes(KL_TestFunctionContext* ctx) {
   }
   KL_TEST_IT_END(ctx);
 }
+
+void test_json_numbers(KL_TestFunctionContext* ctx) {
+  KL_TEST_IT(ctx, "reads numbers with an exponent as floats, decimal point or not");
+  {
+    KL_JSONParser parser = {0};
+    kl_json_parser_init(&parser);
+    KL_JSONNode* node = kl_json_parser_parse(&parser, KL_STR_CONST_LIT("[1e-7, -2E+3, 5e2, 2.5e-3, -12, 0.5]"));
+    KL_TEST_EXPECT_EXPR(node != 0 && node->type == KL_JSON_NODE_ARRAY);
+    KL_TEST_EXPECT_EQ_INT(node->as.array.length, 6);
+
+    const double expected[6] = { 1e-7, -2e3, 5e2, 2.5e-3, -12.0, 0.5 };
+    for (int64_t i = 0; i < 6; i++) {
+      KL_JSONNode* item = node->as.array.items[i];
+      KL_TEST_EXPECT_EXPR(item->type == (i == 4 ? KL_JSON_NODE_INT : KL_JSON_NODE_FLOAT));
+      KL_TEST_EXPECT_EXPR(kl_json_node_as_float(item) == expected[i]);
+    }
+    KL_TEST_EXPECT_EQ_INT(kl_json_node_as_int(node->as.array.items[2]), 500);
+
+    kl_json_parser_destroy(&parser);
+  }
+  KL_TEST_IT_END(ctx);
+}

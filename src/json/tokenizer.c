@@ -80,6 +80,7 @@ bool kl_json_tokenize_next(KL_StrScanner* scanner, KL_JSONToken* out) {
 
     // optional exponent part
     if (p < n && (s[p] == 'e' || s[p] == 'E')) {
+      out->type = KL_JSON_TOKEN_FLOAT;
       p++;
       if (p < n && (s[p] == '+' || s[p] == '-')) p++;
       while (p < n && isdigit((unsigned char)s[p])) p++;

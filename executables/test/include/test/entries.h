@@ -28,6 +28,7 @@ static const KL_TestEntry TEST_ENTRIES[] = {
   KL_TEST_ENTRY(test_json_tokenizer),
   KL_TEST_ENTRY(test_json_parser),
   KL_TEST_ENTRY(test_json_node_utils),
+  KL_TEST_ENTRY(test_json_numbers),
   KL_TEST_ENTRY(test_json_string_escapes),
 
   KL_TEST_ENTRY(test_allocator_init_destroy),
