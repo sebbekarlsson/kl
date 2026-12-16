@@ -225,6 +225,10 @@ void test_int64_hashmap_zero_value_is_distinguishable();
 void test_int64_hashmap_negative_and_extreme_keys();
 void test_int64_hashmap_custom_hash_is_invoked();
 void test_int64_hashmap_custom_hash_constant_forces_collisions();
+void test_int64_hashmap_grow_rehashes_and_keeps_keys();
+void test_int64_hashmap_no_grow_keeps_capacity();
+void test_int64_hashmap_grow_with_allocator();
+void test_int64_hashmap_grown_serialize_round_trip();
 void test_int64_hashmap_custom_hash_overrides_builtin();
 
 /* ===================== binary_sparse_set (test_sparse_set.c) ===================== */

@@ -177,6 +177,10 @@ static const KL_TestEntry TEST_ENTRIES[] = {
   KL_TEST_ENTRY(test_int64_hashmap_negative_and_extreme_keys),
   KL_TEST_ENTRY(test_int64_hashmap_custom_hash_is_invoked),
   KL_TEST_ENTRY(test_int64_hashmap_custom_hash_constant_forces_collisions),
+  KL_TEST_ENTRY(test_int64_hashmap_grow_rehashes_and_keeps_keys),
+  KL_TEST_ENTRY(test_int64_hashmap_no_grow_keeps_capacity),
+  KL_TEST_ENTRY(test_int64_hashmap_grow_with_allocator),
+  KL_TEST_ENTRY(test_int64_hashmap_grown_serialize_round_trip),
   KL_TEST_ENTRY(test_int64_hashmap_custom_hash_overrides_builtin),
 
   KL_TEST_ENTRY(test_binary_sparseset_init_destroy),

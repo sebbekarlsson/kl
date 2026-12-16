@@ -47,6 +47,8 @@ This file was automatically generated and must not be modified directly.
       KL_Allocation allocation;                                                                          \
     } slots;                                                                                             \
     int64_t n_collisions;                                                                                \
+    /* entries set */                                                                                    \
+    int64_t count;                                                                                       \
     pthread_mutex_t write_lock;                                                                          \
   } KL_##NAME##_Hashmap;                                                                                 \
   int kl_##NAME##_hashmap_init(KL_##NAME##_Hashmap* map, KL_HashmapConfig cfg);                          \
@@ -137,6 +139,7 @@ This file was automatically generated and must not be modified directly.
     }                                                                                                                                                                                                   \
     map->slots.length = pow2;                                                                                                                                                                           \
     map->n_collisions = 0;                                                                                                                                                                              \
+    map->count = 0;                                                                                                                                                                                     \
     if (pthread_mutex_init(&map->write_lock, 0) != 0) {                                                                                                                                                 \
       fprintf(stderr, "Failed to initialize mutex.\n");                                                                                                                                                 \
       if (map->slots.items != 0 && map->config.allocator == 0) {                                                                                                                                        \
@@ -166,6 +169,7 @@ This file was automatically generated and must not be modified directly.
     map->slots.items = 0;                                                                                                                                                                               \
     map->slots.length = 0;                                                                                                                                                                              \
     map->n_collisions = 0;                                                                                                                                                                              \
+    map->count = 0;                                                                                                                                                                                     \
     map->slots.n_allocated = 0;                                                                                                                                                                         \
     kl_allocator_destroy(&map->key_allocator);                                                                                                                                                          \
     if (map->used_slots.initialized) {                                                                                                                                                                  \
@@ -249,9 +253,70 @@ This file was automatically generated and must not be modified directly.
     } while (cur >= 0);                                                                                                                                                                                 \
     return 0;                                                                                                                                                                                           \
   }                                                                                                                                                                                                     \
+  /* Lays the set entries out again over `pow2` home slots (config.grow). Each                                                                                                                          \
+     keeps its key buffer: only the slots move. */                                                                                                                                                      \
+  static bool kl_##NAME##_hashmap_rehash(KL_##NAME##_Hashmap *map, int64_t pow2) {                                                                                                                      \
+    KL_##NAME##_HashmapSlot *old = map->slots.items;                                                                                                                                                    \
+    const int64_t old_length = map->slots.length;                                                                                                                                                       \
+    const KL_Allocation old_allocation = map->slots.allocation;                                                                                                                                         \
+    /* room for the collisions there were, about */                                                                                                                                                     \
+    const int64_t n_allocated = pow2 + KL_MAX(map->config.collision_capacity, map->n_collisions);                                                                                                       \
+    KL_##NAME##_HashmapSlot *slots = 0;                                                                                                                                                                 \
+    KL_Allocation allocation = {0};                                                                                                                                                                     \
+    if (map->config.allocator != 0) {                                                                                                                                                                   \
+      slots = (KL_##NAME##_HashmapSlot *)kl_allocator_malloc_tracked_aligned(map->config.allocator,                                                                                                     \
+        n_allocated * sizeof(KL_##NAME##_HashmapSlot), alignof(KL_##NAME##_HashmapSlot), &allocation);                                                                                                  \
+    } else {                                                                                                                                                                                            \
+      slots = (KL_##NAME##_HashmapSlot *)malloc(n_allocated * sizeof(KL_##NAME##_HashmapSlot));                                                                                                         \
+    }                                                                                                                                                                                                   \
+    if (slots == 0) return false;                                                                                                                                                                       \
+    memset(slots, 0, pow2 * sizeof(KL_##NAME##_HashmapSlot));                                                                                                                                           \
+    for (int64_t i = 0; i < pow2; i++) slots[i].next = -1;                                                                                                                                              \
+    map->slots.items = slots;                                                                                                                                                                           \
+    map->slots.length = pow2;                                                                                                                                                                           \
+    map->slots.n_allocated = n_allocated;                                                                                                                                                               \
+    map->slots.allocation = allocation;                                                                                                                                                                 \
+    map->capacity_pow2 = pow2;                                                                                                                                                                          \
+    map->capacity_mask = (uint64_t)(pow2 - 1);                                                                                                                                                          \
+    map->n_collisions = 0;                                                                                                                                                                              \
+    if (map->used_slots.initialized) map->used_slots.length = 0;                                                                                                                                        \
+    for (int64_t i = 0; i < old_length; i++) {                                                                                                                                                          \
+      const KL_##NAME##_HashmapSlot *from = &old[i];                                                                                                                                                    \
+      if (!from->is_set) continue;                                                                                                                                                                      \
+      const int64_t home = (int64_t)(from->hash & map->capacity_mask);                                                                                                                                  \
+      int64_t idx = home;                                                                                                                                                                               \
+      if (map->slots.items[home].is_set) {                                                                                                                                                              \
+        /* the home slot of its chain is taken: never a free one in it, as only                                                                                                                         \
+           home slots start out free */                                                                                                                                                                 \
+        KL_##NAME##_HashmapSlot *fresh = kl_##NAME##_hashmap_new_slot(map);                                                                                                                             \
+        assert(fresh != 0);                                                                                                                                                                             \
+        map->n_collisions += 1;                                                                                                                                                                         \
+        idx = (int64_t)(fresh - map->slots.items);                                                                                                                                                      \
+        map->slots.items[idx].next = map->slots.items[home].next;                                                                                                                                       \
+        map->slots.items[home].next = idx;                                                                                                                                                              \
+      }                                                                                                                                                                                                 \
+      KL_##NAME##_HashmapSlot *to = &map->slots.items[idx];                                                                                                                                             \
+      to->hash = from->hash;                                                                                                                                                                            \
+      to->key = from->key;                                                                                                                                                                              \
+      to->key_capacity = from->key_capacity;                                                                                                                                                            \
+      to->value = from->value;                                                                                                                                                                          \
+      to->is_set = true;                                                                                                                                                                                \
+      if (map->used_slots.initialized) kl_int64_list_push(&map->used_slots, idx);                                                                                                                       \
+    }                                                                                                                                                                                                   \
+    if (map->config.allocator != 0) {                                                                                                                                                                   \
+      if (old_allocation.size > 0) kl_allocator_free_allocation(map->config.allocator, old_allocation);                                                                                                 \
+    } else {                                                                                                                                                                                            \
+      free(old);                                                                                                                                                                                        \
+    }                                                                                                                                                                                                   \
+    return true;                                                                                                                                                                                        \
+  }                                                                                                                                                                                                     \
   static int64_t kl_##NAME##_hashmap_set_slot(KL_##NAME##_Hashmap *map, KL_Blob key,                                                                                                                    \
                                          KL_HashmapHash hash, T value) {                                                                                                                                \
-    int64_t home_idx = hash.index;                                                                                                                                                                      \
+    if (map->config.grow && map->count >= map->capacity_pow2) {                                                                                                                                         \
+      kl_##NAME##_hashmap_rehash(map, map->capacity_pow2 * 4);                                                                                                                                          \
+    }                                                                                                                                                                                                   \
+    /* The table may have grown since the hash was taken, outside the lock. */                                                                                                                          \
+    int64_t home_idx = (int64_t)(hash.hash & map->capacity_mask);                                                                                                                                       \
     KL_##NAME##_HashmapSlot *slots = map->slots.items;                                                                                                                                                  \
     uint64_t hv = hash.hash;                                                                                                                                                                            \
     /* Single-pass walk: find first matching key, else first reusable empty slot. */                                                                                                                    \
@@ -296,6 +361,7 @@ This file was automatically generated and must not be modified directly.
     if (map->used_slots.initialized && !was_set) {                                                                                                                                                      \
       kl_int64_list_push(&map->used_slots, slot_idx);                                                                                                                                                   \
     }                                                                                                                                                                                                   \
+    if (!was_set) map->count += 1;                                                                                                                                                                      \
     slot->is_set = true;                                                                                                                                                                                \
     slot->hash = hv;                                                                                                                                                                                    \
     return slot_idx;                                                                                                                                                                                    \
@@ -367,6 +433,7 @@ This file was automatically generated and must not be modified directly.
     }                                                                                                                                                                                                   \
     slot->is_set = false;                                                                                                                                                                               \
     slot->hash = 0;                                                                                                                                                                                     \
+    map->count -= 1;                                                                                                                                                                                    \
     pthread_mutex_unlock(&map->write_lock);                                                                                                                                                             \
     return 1;                                                                                                                                                                                           \
   }                                                                                                                                                                                                     \
@@ -447,9 +514,11 @@ This file was automatically generated and must not be modified directly.
        bytes after `track_used_slots`) into the file. */                                                                                                                                                \
     KL_HashmapConfig config_out;                                                                                                                                                                        \
     memset(&config_out, 0, sizeof(config_out));                                                                                                                                                         \
-    config_out.capacity = map.config.capacity;                                                                                                                                                          \
+    /* A map that grew is read back with the home slots it has now. */                                                                                                                                  \
+    config_out.capacity = map.config.grow ? map.capacity_pow2 : map.config.capacity;                                                                                                                    \
     config_out.collision_capacity = map.config.collision_capacity;                                                                                                                                      \
     config_out.track_used_slots = map.config.track_used_slots;                                                                                                                                          \
+    config_out.grow = map.config.grow;                                                                                                                                                                  \
     fwrite(&config_out, sizeof(KL_HashmapConfig), 1, fp);                                                                                                                                               \
     int64_t len = map.slots.length;                                                                                                                                                                     \
     fwrite(&len, sizeof(int64_t), 1, fp);                                                                                                                                                               \
@@ -477,6 +546,7 @@ This file was automatically generated and must not be modified directly.
         KL_##NAME##_HashmapSlot* slot = i >= map->slots.length ?  kl_##NAME##_hashmap_new_slot(map) : &map->slots.items[i];                                                                             \
         assert(slot != 0);                                                                                                                                                                              \
         kl_##NAME##_hashmap_deserialize_slot(map, slot, fp);                                                                                                                                            \
+        if (slot->is_set) map->count += 1;                                                                                                                                                              \
       }                                                                                                                                                                                                 \
     }                                                                                                                                                                                                   \
     return 1;                                                                                                                                                                                           \

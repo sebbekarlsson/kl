@@ -22,6 +22,15 @@ typedef struct {
   int64_t capacity;
   int64_t collision_capacity;
   bool track_used_slots;
+  /* Rehash into four times as many home slots whenever the map holds as many
+     entries as it has home slots, so `capacity` is only where it starts: a
+     map that may stay small or get large can start small. A rehash moves the
+     slots (as a collision already may: pointers to values and slot indices
+     don't outlive a set), and moves each key's buffer along, so a slot's
+     `key.value` stays where it was for as long as the entry is set. Fits in
+     the padding after `track_used_slots`: the config's size, and the files
+     that serialize it, are the same. */
+  bool grow;
 
   /**
   * @brief allocator: optional

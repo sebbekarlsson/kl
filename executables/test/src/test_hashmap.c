@@ -717,3 +717,124 @@ void test_int64_hashmap_negative_and_extreme_keys() {
 
   kl_int64_hashmap_destroy(&map);
 }
+
+static const uint8_t* kl_test_int64_hashmap_key_buffer(KL_int64_Hashmap* map, int64_t k) {
+  KL_Blob key = KL_BLOB_AUTO(k);
+  KL_HashmapHash hash = kl_int64_hashmap_get_hash(map, key);
+  KL_int64_HashmapSlot* slot = kl_int64_hashmap_get_slot(map, key, hash, hash.index);
+  return slot != 0 ? slot->key.value : 0;
+}
+
+// config.grow: a map that starts with 4 home slots grows as it fills, keeps
+// every entry, its used slots, and each entry's key buffer where it was.
+void test_int64_hashmap_grow_rehashes_and_keeps_keys() {
+  KL_int64_Hashmap map = {0};
+  KL_HashmapConfig cfg = kl_test_int64_hashmap_default_cfg();
+  cfg.capacity = 4;
+  cfg.collision_capacity = 4;
+  cfg.track_used_slots = true;
+  cfg.grow = true;
+  kl_int64_hashmap_init(&map, cfg);
+
+  int64_t first = 1;
+  kl_int64_hashmap_set(&map, KL_BLOB_AUTO(first), 7);
+  const uint8_t* first_key = kl_test_int64_hashmap_key_buffer(&map, first);
+  KL_TEST_ASSERT(first_key != 0, "first key set");
+
+  const int N = 5000;
+  for (int64_t k = 2; k <= N; k++) kl_int64_hashmap_set(&map, KL_BLOB_AUTO(k), k * 3);
+
+  KL_TEST_ASSERT(map.capacity_pow2 >= N / 2, "home slots grew with the entries");
+  KL_TEST_EXPECT_EQ_INT((int)map.count, N);
+  KL_TEST_EXPECT_EQ_INT((int)map.used_slots.length, N);
+  KL_TEST_ASSERT(kl_test_int64_hashmap_key_buffer(&map, first) == first_key, "a key's buffer stays put across rehashes");
+  KL_TEST_ASSERT(map.n_collisions < N / 2, "chains stay short");
+
+  int64_t out = 0;
+  KL_TEST_EXPECT_EQ_INT(kl_int64_hashmap_get(&map, KL_BLOB_AUTO(first), &out), 1);
+  KL_TEST_EXPECT_EQ_INT((int)out, 7);
+  int found = 0;
+  for (int64_t k = 2; k <= N; k++) {
+    if (kl_int64_hashmap_get(&map, KL_BLOB_AUTO(k), &out) && out == k * 3) found++;
+  }
+  KL_TEST_EXPECT_EQ_INT(found, N - 1);
+  for (int64_t i = 0; i < map.used_slots.length; i++) {
+    KL_TEST_ASSERT(map.slots.items[map.used_slots.items[i]].is_set, "used slots point at set slots");
+  }
+
+  // Unset half, set them again: the count follows.
+  for (int64_t k = 1; k <= N; k += 2) kl_int64_hashmap_unset(&map, KL_BLOB_AUTO(k));
+  KL_TEST_EXPECT_EQ_INT((int)map.count, N / 2);
+  for (int64_t k = 1; k <= N; k += 2) kl_int64_hashmap_set(&map, KL_BLOB_AUTO(k), -k);
+  KL_TEST_EXPECT_EQ_INT((int)map.count, N);
+  KL_TEST_EXPECT_EQ_INT(kl_int64_hashmap_get(&map, KL_BLOB_AUTO(first), &out), 1);
+  KL_TEST_EXPECT_EQ_INT((int)out, -1);
+
+  kl_int64_hashmap_destroy(&map);
+}
+
+// Without config.grow the home slots stay as they were made.
+void test_int64_hashmap_no_grow_keeps_capacity() {
+  KL_int64_Hashmap map = {0};
+  KL_HashmapConfig cfg = kl_test_int64_hashmap_default_cfg();
+  cfg.capacity = 4;
+  kl_int64_hashmap_init(&map, cfg);
+  for (int64_t k = 1; k <= 100; k++) kl_int64_hashmap_set(&map, KL_BLOB_AUTO(k), k);
+  KL_TEST_EXPECT_EQ_INT((int)map.capacity_pow2, 4);
+  KL_TEST_EXPECT_EQ_INT((int)map.count, 100);
+  kl_int64_hashmap_destroy(&map);
+}
+
+// A map whose slots come from an allocator grows there too.
+void test_int64_hashmap_grow_with_allocator() {
+  KL_Allocator allocator = {0};
+  kl_allocator_init(&allocator, (KL_AllocatorConfig){ .capacity = 4096, .track_allocations = true });
+  KL_int64_Hashmap map = {0};
+  KL_HashmapConfig cfg = kl_test_int64_hashmap_default_cfg();
+  cfg.capacity = 2;
+  cfg.collision_capacity = 2;
+  cfg.grow = true;
+  cfg.allocator = &allocator;
+  kl_int64_hashmap_init(&map, cfg);
+  const int N = 1000;
+  for (int64_t k = 0; k < N; k++) kl_int64_hashmap_set(&map, KL_BLOB_AUTO(k), k + 1);
+  int found = 0;
+  int64_t out = 0;
+  for (int64_t k = 0; k < N; k++) {
+    if (kl_int64_hashmap_get(&map, KL_BLOB_AUTO(k), &out) && out == k + 1) found++;
+  }
+  KL_TEST_EXPECT_EQ_INT(found, N);
+  kl_int64_hashmap_destroy(&map);
+  kl_allocator_destroy(&allocator);
+}
+
+// A map that grew is read back with the home slots it grew to.
+void test_int64_hashmap_grown_serialize_round_trip() {
+  KL_int64_Hashmap src = {0};
+  KL_HashmapConfig cfg = kl_test_int64_hashmap_default_cfg();
+  cfg.capacity = 4;
+  cfg.collision_capacity = 4;
+  cfg.grow = true;
+  kl_int64_hashmap_init(&src, cfg);
+  const int N = 300;
+  for (int64_t k = 1; k <= N; k++) kl_int64_hashmap_set(&src, KL_BLOB_AUTO(k), k * 5);
+
+  FILE* fp = tmpfile();
+  KL_TEST_ASSERT(fp != 0, "tmpfile non-null");
+  kl_int64_hashmap_serialize_to_file(src, fp);
+  rewind(fp);
+  KL_int64_Hashmap dst = {0};
+  KL_TEST_EXPECT_EQ_INT(kl_int64_hashmap_deserialize_from_file(&dst, fp), 1);
+  fclose(fp);
+
+  KL_TEST_EXPECT_EQ_INT((int)dst.capacity_pow2, (int)src.capacity_pow2);
+  KL_TEST_EXPECT_EQ_INT((int)dst.count, N);
+  int found = 0;
+  int64_t out = 0;
+  for (int64_t k = 1; k <= N; k++) {
+    if (kl_int64_hashmap_get(&dst, KL_BLOB_AUTO(k), &out) && out == k * 5) found++;
+  }
+  KL_TEST_EXPECT_EQ_INT(found, N);
+  kl_int64_hashmap_destroy(&src);
+  kl_int64_hashmap_destroy(&dst);
+}

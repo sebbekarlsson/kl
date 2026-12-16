@@ -42,6 +42,8 @@ typedef struct {
   } slots;
 
   int64_t n_collisions;
+  /* entries set */
+  int64_t count;
 
   pthread_mutex_t write_lock;
 } KL_NAME_Hashmap;
