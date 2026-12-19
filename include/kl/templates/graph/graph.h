@@ -122,7 +122,15 @@ This file was automatically generated and must not be modified directly.
   /* get_node(edge.from) for each incoming edge. */                                                                          \
   int64_t kl_##NAME##_graph_get_input_nodes(KL_##NAME##_Graph* graph, int64_t node_id, KL_##NAME##_GraphNode_List* out);     \
   /* get_node(edge.to) for each outgoing edge. */                                                                            \
-  int64_t kl_##NAME##_graph_get_output_nodes(KL_##NAME##_Graph* graph, int64_t node_id, KL_##NAME##_GraphNode_List* out);
+  int64_t kl_##NAME##_graph_get_output_nodes(KL_##NAME##_Graph* graph, int64_t node_id, KL_##NAME##_GraphNode_List* out);    \
+  /*                                                                                                                         \
+    A node with no incoming edges (start) / no outgoing edges (exit), or 0 if                                                \
+    there is none. A self loop is both incoming and outgoing, so its node is                                                 \
+    neither. When several nodes qualify, which one is returned follows node_at                                               \
+    order and is unspecified. O(node count), allocates nothing.                                                              \
+  */                                                                                                                         \
+  KL_##NAME##_GraphNode* kl_##NAME##_graph_get_start_node(KL_##NAME##_Graph* graph);                                         \
+  KL_##NAME##_GraphNode* kl_##NAME##_graph_get_exit_node(KL_##NAME##_Graph* graph);
 
 
 
@@ -381,6 +389,24 @@ This file was automatically generated and must not be modified directly.
       s = rec->next_out;                                                                                                      \
     }                                                                                                                         \
     return n;                                                                                                                 \
+  }                                                                                                                           \
+  /* A node has no incoming (outgoing) edges exactly when its incoming                                                        \
+     (outgoing) list is empty, so no edge needs to be visited. */                                                             \
+  KL_##NAME##_GraphNode* kl_##NAME##_graph_get_start_node(KL_##NAME##_Graph* graph) {                                         \
+    assert(graph->initialized);                                                                                               \
+    for (int64_t i = 0; i < graph->nodes.set.length; i++) {                                                                   \
+      KL_##NAME##_GraphNodeRecord* rec = (KL_##NAME##_GraphNodeRecord*)kl_binary_sparseset_at(&graph->nodes.set, i);          \
+      if (rec->in_head < 0) return &rec->node;                                                                                \
+    }                                                                                                                         \
+    return 0;                                                                                                                 \
+  }                                                                                                                           \
+  KL_##NAME##_GraphNode* kl_##NAME##_graph_get_exit_node(KL_##NAME##_Graph* graph) {                                          \
+    assert(graph->initialized);                                                                                               \
+    for (int64_t i = 0; i < graph->nodes.set.length; i++) {                                                                   \
+      KL_##NAME##_GraphNodeRecord* rec = (KL_##NAME##_GraphNodeRecord*)kl_binary_sparseset_at(&graph->nodes.set, i);          \
+      if (rec->out_head < 0) return &rec->node;                                                                               \
+    }                                                                                                                         \
+    return 0;                                                                                                                 \
   }
 
 /* generated */

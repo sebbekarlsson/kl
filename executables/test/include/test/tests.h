@@ -407,6 +407,14 @@ void test_graph_neighbourhood_returns_copies();
 void test_graph_neighbourhood_after_delete_node();
 void test_graph_indexes_match_model_under_random_ops();
 void test_graph_hub_node_queries_and_delete();
+void test_graph_start_exit_node_empty_graph();
+void test_graph_start_exit_node_isolated_node_is_both();
+void test_graph_start_exit_node_chain();
+void test_graph_start_exit_node_flow_scenario();
+void test_graph_start_exit_node_cycles_have_none();
+void test_graph_start_exit_node_multiple_candidates();
+void test_graph_start_exit_node_follow_edits();
+void test_graph_start_exit_node_allocate_nothing();
 
 /* ===================== vec2 (test_vec.c) ===================== */
 void test_vec2_constructors();

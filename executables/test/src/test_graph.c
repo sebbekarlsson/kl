@@ -822,6 +822,22 @@ static uint64_t kl_test_graph_rng_next(uint64_t* s) {
   return *s;
 }
 
+static int64_t kl_test_graph_model_in_degree(KL_TestGraphModel* m, int64_t x) {
+  int64_t n = 0;
+  for (int64_t t = 0; t < KL_TEST_GRAPH_MODEL_TYPES; t++) {
+    for (int64_t y = 0; y < KL_TEST_GRAPH_MODEL_N; y++) n += m->edge[t][y][x];
+  }
+  return n;
+}
+
+static int64_t kl_test_graph_model_out_degree(KL_TestGraphModel* m, int64_t x) {
+  int64_t n = 0;
+  for (int64_t t = 0; t < KL_TEST_GRAPH_MODEL_TYPES; t++) {
+    for (int64_t y = 0; y < KL_TEST_GRAPH_MODEL_N; y++) n += m->edge[t][x][y];
+  }
+  return n;
+}
+
 static void kl_test_graph_check_model(KL_testflow_Graph* g, KL_TestGraphModel* m,
                                       KL_testflow_GraphEdge_List* edges, KL_testflow_GraphNode_List* nodes) {
   enum { N = KL_TEST_GRAPH_MODEL_N, T = KL_TEST_GRAPH_MODEL_TYPES };
@@ -891,6 +907,23 @@ static void kl_test_graph_check_model(KL_testflow_Graph* g, KL_TestGraphModel* m
     for (int64_t i = 0; i < nodes->length; i++) {
       KL_TEST_ASSERT(m->node[nodes->items[i].id], "output node is live");
     }
+  }
+
+  // start / exit: some qualifying node iff the model has one
+  bool any_start = false, any_exit = false;
+  for (int64_t x = 0; x < N; x++) {
+    if (m->node[x] && kl_test_graph_model_in_degree(m, x) == 0) any_start = true;
+    if (m->node[x] && kl_test_graph_model_out_degree(m, x) == 0) any_exit = true;
+  }
+  KL_testflow_GraphNode* start = kl_testflow_graph_get_start_node(g);
+  KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(g);
+  KL_TEST_ASSERT((start != 0) == any_start, "start node exists iff the model has one");
+  KL_TEST_ASSERT((exit_node != 0) == any_exit, "exit node exists iff the model has one");
+  if (start) {
+    KL_TEST_ASSERT(m->node[start->id] && kl_test_graph_model_in_degree(m, start->id) == 0, "start node is live with no incoming edges");
+  }
+  if (exit_node) {
+    KL_TEST_ASSERT(m->node[exit_node->id] && kl_test_graph_model_out_degree(m, exit_node->id) == 0, "exit node is live with no outgoing edges");
   }
 }
 
@@ -989,5 +1022,190 @@ void test_graph_hub_node_queries_and_delete() {
   KL_TEST_ASSERT(edges.items[0].from == 4, "spoke keeps its chain edge");
 
   kl_testflow_GraphEdge_list_destroy(&edges);
+  kl_test_graph_teardown(&fx);
+}
+
+// ---------- start / exit node ----------
+
+static int64_t kl_test_graph_bytes_written(KL_Allocator* a) {
+  int64_t n = 0;
+  for (int64_t i = 0; i < a->pages.length; i++) n += a->pages.items[i].bytes_written;
+  return n;
+}
+
+void test_graph_start_exit_node_empty_graph() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 4, 4);
+
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == 0, "empty graph has no start node");
+  KL_TEST_ASSERT(kl_testflow_graph_get_exit_node(&fx.g) == 0, "empty graph has no exit node");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_isolated_node_is_both() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 4, 4);
+
+  KL_testflow_GraphNode* n = kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 7);
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == n, "lone node is the start node");
+  KL_TEST_ASSERT(kl_testflow_graph_get_exit_node(&fx.g) == n, "lone node is the exit node");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_chain() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 8, 8);
+
+  // created out of id order, so the answer can't come from id or insertion order
+  int64_t order[] = { 3, 1, 4, 0, 2 };
+  for (int i = 0; i < 5; i++) kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, order[i]);
+  // 0 -> 1 -> 2 -> 3 -> 4
+  for (int64_t i = 0; i < 4; i++) kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, i, i + 1);
+
+  KL_testflow_GraphNode* start = kl_testflow_graph_get_start_node(&fx.g);
+  KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(start != 0 && start->id == 0, "chain starts at 0");
+  KL_TEST_ASSERT(exit_node != 0 && exit_node->id == 4, "chain exits at 4");
+  KL_TEST_ASSERT(start == kl_testflow_graph_get_node(&fx.g, 0), "start is the live node, not a copy");
+  KL_TEST_ASSERT(exit_node == kl_testflow_graph_get_node(&fx.g, 4), "exit is the live node, not a copy");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_flow_scenario() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 8, 8);
+
+  // input -> a, input -> b, a -> output, b -> output, two edge types between a and output
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_OUTPUT, 3)->data.label = "output";
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 1)->data.label = "a";
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_INPUT, 0)->data.label = "input";
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 2)->data.label = "b";
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 1);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 2);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 1, 3);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_STEP, 1, 3);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 2, 3);
+
+  KL_testflow_GraphNode* start = kl_testflow_graph_get_start_node(&fx.g);
+  KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(start != 0 && start->type == KL_TEST_NODE_INPUT, "start is the input node");
+  KL_TEST_GRAPH_EXPECT_LABEL(start->data.label, "input");
+  KL_TEST_ASSERT(exit_node != 0 && exit_node->type == KL_TEST_NODE_OUTPUT, "exit is the output node");
+  KL_TEST_GRAPH_EXPECT_LABEL(exit_node->data.label, "output");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_cycles_have_none() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 4, 4);
+
+  // a self loop is both an incoming and an outgoing edge
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 0);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 0);
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == 0, "self loop is not a start node");
+  KL_TEST_ASSERT(kl_testflow_graph_get_exit_node(&fx.g) == 0, "self loop is not an exit node");
+
+  // 0 -> 1 -> 2 -> 0
+  kl_testflow_graph_delete_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 0);
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 1);
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 2);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 1);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 1, 2);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 2, 0);
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == 0, "cycle has no start node");
+  KL_TEST_ASSERT(kl_testflow_graph_get_exit_node(&fx.g) == 0, "cycle has no exit node");
+
+  // a node hanging off the cycle is an exit, but there is still no start
+  kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, 3);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 2, 3);
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == 0, "tail off a cycle adds no start node");
+  KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(exit_node != 0 && exit_node->id == 3, "tail off a cycle is the exit node");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_multiple_candidates() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 8, 8);
+  // starts: 0, 1, 5 (isolated). exits: 4, 5. 2 has a self loop.
+  kl_test_graph_build_neighbourhood(&fx.g);
+
+  KL_testflow_GraphNode* start = kl_testflow_graph_get_start_node(&fx.g);
+  KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(start != 0 && (start->id == 0 || start->id == 1 || start->id == 5), "start is one of the sources");
+  KL_TEST_ASSERT(exit_node != 0 && (exit_node->id == 4 || exit_node->id == 5), "exit is one of the sinks");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_follow_edits() {
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, 4, 4);
+
+  // 0 -> 1 -> 2
+  for (int64_t i = 0; i < 3; i++) kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, i);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 1);
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 1, 2);
+
+  // closing the loop removes both
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 2, 0);
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == 0, "closed loop has no start");
+  KL_TEST_ASSERT(kl_testflow_graph_get_exit_node(&fx.g) == 0, "closed loop has no exit");
+
+  // deleting an edge opens the loop where it was cut: 1 -> 2 -> 0
+  kl_testflow_graph_delete_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 0, 1);
+  KL_testflow_GraphNode* start = kl_testflow_graph_get_start_node(&fx.g);
+  KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(start != 0 && start->id == 1, "cut loop starts after the cut");
+  KL_TEST_ASSERT(exit_node != 0 && exit_node->id == 0, "cut loop exits before the cut");
+
+  // deleting a node takes its edges along: 2 -> 0 is all that's left
+  kl_testflow_graph_delete_node(&fx.g, 1);
+  start = kl_testflow_graph_get_start_node(&fx.g);
+  exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(start != 0 && start->id == 2, "start after delete_node");
+  KL_TEST_ASSERT(exit_node != 0 && exit_node->id == 0, "exit after delete_node");
+
+  // a second edge type between the same pair: deleting one keeps the link
+  kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_STEP, 2, 0);
+  kl_testflow_graph_delete_edge(&fx.g, KL_TEST_EDGE_DEFAULT, 2, 0);
+  start = kl_testflow_graph_get_start_node(&fx.g);
+  exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+  KL_TEST_ASSERT(start != 0 && start->id == 2, "start held by the remaining edge type");
+  KL_TEST_ASSERT(exit_node != 0 && exit_node->id == 0, "exit held by the remaining edge type");
+
+  kl_testflow_graph_reset(&fx.g);
+  KL_TEST_ASSERT(kl_testflow_graph_get_start_node(&fx.g) == 0, "no start after reset");
+  KL_TEST_ASSERT(kl_testflow_graph_get_exit_node(&fx.g) == 0, "no exit after reset");
+
+  kl_test_graph_teardown(&fx);
+}
+
+void test_graph_start_exit_node_allocate_nothing() {
+  enum { N = 1000, CALLS = 1000 };
+  KL_TestGraph fx = {0};
+  kl_test_graph_setup(&fx, N, N);
+
+  // one long chain: the start node is wherever node_at puts 0, the exit
+  // node wherever it puts N-1, so most calls scan many nodes
+  for (int64_t i = 0; i < N; i++) kl_testflow_graph_create_node(&fx.g, KL_TEST_NODE_DEFAULT, i);
+  for (int64_t i = 0; i + 1 < N; i++) kl_testflow_graph_create_edge(&fx.g, KL_TEST_EDGE_DEFAULT, i, i + 1);
+
+  int64_t before = kl_test_graph_bytes_written(&fx.a);
+  int64_t pages_before = fx.a.pages.length;
+  for (int i = 0; i < CALLS; i++) {
+    KL_testflow_GraphNode* start = kl_testflow_graph_get_start_node(&fx.g);
+    KL_testflow_GraphNode* exit_node = kl_testflow_graph_get_exit_node(&fx.g);
+    KL_TEST_ASSERT(start != 0 && start->id == 0, "chain start");
+    KL_TEST_ASSERT(exit_node != 0 && exit_node->id == N - 1, "chain exit");
+  }
+  KL_TEST_EXPECT_EQ_INT(kl_test_graph_bytes_written(&fx.a), before);
+  KL_TEST_EXPECT_EQ_INT(fx.a.pages.length, pages_before);
+
   kl_test_graph_teardown(&fx);
 }

@@ -324,3 +324,27 @@ int64_t kl_NAME_graph_get_output_nodes(KL_NAME_Graph* graph, int64_t node_id, KL
   }
   return n;
 }
+
+/* A node has no incoming (outgoing) edges exactly when its incoming
+   (outgoing) list is empty, so no edge needs to be visited. */
+KL_NAME_GraphNode* kl_NAME_graph_get_start_node(KL_NAME_Graph* graph) {
+  assert(graph->initialized);
+
+  for (int64_t i = 0; i < graph->nodes.set.length; i++) {
+    KL_NAME_GraphNodeRecord* rec = (KL_NAME_GraphNodeRecord*)kl_binary_sparseset_at(&graph->nodes.set, i);
+    if (rec->in_head < 0) return &rec->node;
+  }
+
+  return 0;
+}
+
+KL_NAME_GraphNode* kl_NAME_graph_get_exit_node(KL_NAME_Graph* graph) {
+  assert(graph->initialized);
+
+  for (int64_t i = 0; i < graph->nodes.set.length; i++) {
+    KL_NAME_GraphNodeRecord* rec = (KL_NAME_GraphNodeRecord*)kl_binary_sparseset_at(&graph->nodes.set, i);
+    if (rec->out_head < 0) return &rec->node;
+  }
+
+  return 0;
+}

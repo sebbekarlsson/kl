@@ -146,4 +146,14 @@ int64_t kl_NAME_graph_get_input_nodes(KL_NAME_Graph* graph, int64_t node_id, KL_
 /* get_node(edge.to) for each outgoing edge. */
 int64_t kl_NAME_graph_get_output_nodes(KL_NAME_Graph* graph, int64_t node_id, KL_NAME_GraphNode_List* out);
 
+/*
+  A node with no incoming edges (start) / no outgoing edges (exit), or 0 if
+  there is none. A self loop is both incoming and outgoing, so its node is
+  neither. When several nodes qualify, which one is returned follows node_at
+  order and is unspecified. O(node count), allocates nothing.
+*/
+KL_NAME_GraphNode* kl_NAME_graph_get_start_node(KL_NAME_Graph* graph);
+
+KL_NAME_GraphNode* kl_NAME_graph_get_exit_node(KL_NAME_Graph* graph);
+
 #endif
